@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true        # a newer push cancels the older run on the same branch
+
+jobs:
+  # ---------- Job 1: fast, free, needs no secrets ----------
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Install
+        run: pip install -r requirements-dev.txt
+      - name: Unit tests (fake LLM, fake DB, no secrets needed)
+        run: pytest -q --cov=app --cov-report=term-missing
+
+  # ---------- Job 2: real Postgres + Redis, same compose file you use locally ----------
+  integration:
+    runs-on: ubuntu-latest
+    needs: unit-tests
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Install
+        run: pip install -r requirements-dev.txt
+      - name: Start Postgres + Redis
+        run: |
+          bash db/setup.sh
+          docker compose up -d
+      - name: Wait until the database is fully loaded
+        run: |
+          for _ in $(seq 1 60); do
+            if docker exec -e PGPASSWORD=ro_pass text2sql-pg \
+                 psql -h localhost -U text2sql_ro -d pagila -tAc "select count(*) from film" 2>/dev/null \
+                 | grep -qE '^[0-9]+$'; then
+              echo "database ready"; exit 0
+            fi
+            sleep 5
+          done
+          docker logs text2sql-pg | tail -50
+          exit 1
+      - name: Integration tests
+        env:
+          DATABASE_URL: postgresql://text2sql_ro:ro_pass@localhost:5433/pagila
+        run: pytest -m integration -q
