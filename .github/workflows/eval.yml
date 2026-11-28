@@ -1,0 +1,44 @@
+name: LangSmith eval (manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      HITL_ENABLED: "false"        # evals must never wait for a human
+      SUMMARY_MODE: template       # fewer Gemini calls
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Start Postgres + Redis
+        run: |
+          bash db/setup.sh
+          docker compose up -d
+      - name: Wait for database
+        run: |
+          for _ in $(seq 1 60); do
+            if docker exec -e PGPASSWORD=ro_pass text2sql-pg \
+                 psql -h localhost -U text2sql_ro -d pagila -tAc "select count(*) from film" 2>/dev/null \
+                 | grep -qE '^[0-9]+$'; then exit 0; fi
+            sleep 5
+          done
+          exit 1
+      - name: Run LangSmith eval
+        env:
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+          LANGSMITH_TRACING: "true"
+          LANGSMITH_PROJECT: text2sql-agent-ci
+          DATABASE_URL: postgresql://text2sql_ro:ro_pass@localhost:5433/pagila
+          REDIS_URL: redis://:redis_pass@localhost:6380/0
+        run: python -m eval.run_eval
