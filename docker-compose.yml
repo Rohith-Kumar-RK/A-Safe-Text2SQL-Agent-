@@ -1,0 +1,25 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg18   # Postgres 18 + pgvector (Pagila schema needs both)
+    container_name: text2sql-pg
+    environment:
+      POSTGRES_PASSWORD: admin_pass   # superuser: used ONLY for loading data, never by the agent
+      POSTGRES_DB: pagila
+    ports:
+      - "5433:5432"
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d
+      - pgdata:/var/lib/postgresql
+
+  redis:
+    image: redis:8          # Redis 8 = AGPLv3 option. For BSD license use: valkey/valkey:8
+    container_name: text2sql-redis
+    command: >
+      redis-server --requirepass redis_pass
+      --maxmemory 128mb --maxmemory-policy allkeys-lru
+      --save "" --appendonly no
+    ports:
+      - "6380:6379"
+
+volumes:
+  pgdata:
