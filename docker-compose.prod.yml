@@ -1,5 +1,69 @@
+# # Runs on the SERVER. Postgres and Redis have NO published ports (internal network only).
+# # The UI binds to 127.0.0.1 only: reach it through an SSH tunnel (see docs in the chat / README).
+# services:
+#   app:
+#     image: ${APP_IMAGE:?APP_IMAGE is set by deploy/remote_deploy.sh}
+#     container_name: text2sql-app
+#     restart: unless-stopped
+#     depends_on:
+#       postgres:
+#         condition: service_healthy
+#       redis:
+#         condition: service_healthy
+#     environment:
+#       GOOGLE_API_KEY: ${GOOGLE_API_KEY:?set GOOGLE_API_KEY}
+#       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+#       LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
+#       LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+#       LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-text2sql-agent-prod}
+#       DATABASE_URL: postgresql://text2sql_ro:ro_pass@postgres:5432/pagila
+#       REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379/0
+#       HITL_ENABLED: "true"
+#       LLM_RPM: "12"
+#     ports:
+#       - "127.0.0.1:8501:8501"
+
+#   postgres:
+#     image: pgvector/pgvector:pg18
+#     container_name: text2sql-pg
+#     restart: unless-stopped
+#     environment:
+#       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+#       POSTGRES_DB: pagila
+#     volumes:
+#       - pgdata:/var/lib/postgresql
+#       - ./db/init:/docker-entrypoint-initdb.d:ro
+#     healthcheck:
+#       # healthy only when the read-only role exists AND Pagila is loaded (TCP check, so the
+#       # temporary init server, which listens on a socket only, never counts as ready)
+#       test: ["CMD-SHELL", "PGPASSWORD=ro_pass psql -h 127.0.0.1 -U text2sql_ro -d pagila -tAc 'select 1 from film limit 1' | grep -q 1"]
+#       interval: 10s
+#       timeout: 5s
+#       retries: 60
+#       start_period: 30s
+
+#   redis:
+#     image: redis:8
+#     container_name: text2sql-redis
+#     restart: unless-stopped
+#     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--maxmemory", "128mb",
+#               "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
+#     environment:
+#       REDISCLI_AUTH: ${REDIS_PASSWORD}
+#     healthcheck:
+#       test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+#       interval: 10s
+#       timeout: 3s
+#       retries: 10
+
+# volumes:
+#   pgdata:
+
 # Runs on the SERVER. Postgres and Redis have NO published ports (internal network only).
-# The UI binds to 127.0.0.1 only: reach it through an SSH tunnel (see docs in the chat / README).
+# The UI binds to 127.0.0.1 only. Two ways in:
+#   private: SSH tunnel to 127.0.0.1:8501
+#   public : set APP_DOMAIN in .env and the optional "caddy" service (profile "public") serves https://APP_DOMAIN
+#            with a login prompt (basic auth) in front of the app.
 services:
   app:
     image: ${APP_IMAGE:?APP_IMAGE is set by deploy/remote_deploy.sh}
@@ -56,5 +120,27 @@ services:
       timeout: 3s
       retries: 10
 
+  caddy:
+    image: caddy:2
+    container_name: text2sql-caddy
+    profiles: ["public"]            # only started when APP_DOMAIN is set (deploy/remote_deploy.sh checks .env)
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"                     # needed for the free certificate check and the redirect to https
+      - "443:443"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?set APP_DOMAIN}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:?set BASIC_AUTH_USER}
+      BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:?set BASIC_AUTH_HASH}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data            # keeps the certificate across restarts
+      - caddy_config:/config
+
 volumes:
   pgdata:
+  caddy_data:
+  caddy_config:

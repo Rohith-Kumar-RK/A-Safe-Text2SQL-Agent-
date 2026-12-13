@@ -1,0 +1,12 @@
+# Public HTTPS front door. Caddy fetches and renews a free Let's Encrypt certificate by itself.
+# APP_DOMAIN, BASIC_AUTH_USER and BASIC_AUTH_HASH come from the server's .env (see docker-compose.prod.yml).
+# To make the demo open to everyone (NOT recommended), delete the whole basic_auth block.
+{$APP_DOMAIN} {
+	encode gzip
+
+	basic_auth {
+		{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
+	}
+
+	reverse_proxy app:8501
+}
