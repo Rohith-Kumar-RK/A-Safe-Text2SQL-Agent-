@@ -113,6 +113,7 @@ jobs:
       packages: read
     env:
       IMAGE: ${{ needs.build-push.outputs.image }}
+      TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}  # cancle
     steps:
       - uses: actions/checkout@v7
       - name: Build the SSH target (trims stray spaces or newlines from the secrets)
