@@ -12,6 +12,7 @@ bash db/setup.sh                # download Pagila
 docker compose up -d            # first start loads data (~1 min). Check: docker logs text2sql-pg
 python -m app.main              # chat
 python -m eval.run_eval         # LangSmith eval
+streamlit run streamlit.py
 ```
 Reset DB: `docker compose down -v && docker compose up -d`
 
