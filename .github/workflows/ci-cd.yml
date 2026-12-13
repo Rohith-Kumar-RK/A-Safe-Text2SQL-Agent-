@@ -113,9 +113,22 @@ jobs:
       packages: read
     env:
       IMAGE: ${{ needs.build-push.outputs.image }}
-      TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
     steps:
       - uses: actions/checkout@v7
+      - name: Build the SSH target (trims stray spaces or newlines from the secrets)
+        env:
+          RAW_USER: ${{ secrets.DEPLOY_USER }}
+          RAW_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          U="$(printf '%s' "$RAW_USER" | tr -d '[:space:]')"
+          H="$(printf '%s' "$RAW_HOST" | tr -d '[:space:]')"
+          echo "DEPLOY_USER length: ${#U} | DEPLOY_HOST length: ${#H}"
+          if [ -z "$U" ] || [ -z "$H" ]; then
+            echo "::error::DEPLOY_USER or DEPLOY_HOST secret is empty or missing"; exit 1
+          fi
+          case "$U" in *[!A-Za-z0-9._-]*) echo "::error::DEPLOY_USER has characters other than letters, digits, dot, dash, underscore (it must be just: deploy)"; exit 1;; esac
+          case "$H" in *[!A-Za-z0-9.-]*) echo "::error::DEPLOY_HOST has invalid characters (it must be only the IP or DNS name, e.g. 13.233.1.2: no user@, no ssh, no port, no quotes)"; exit 1;; esac
+          echo "TARGET=${U}@${H}" >> "$GITHUB_ENV"
       - name: Prepare SSH
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
